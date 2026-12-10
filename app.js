@@ -24,6 +24,16 @@ function tl(t){
 }
 
 /* ---------------- ডিফল্ট ---------------- */
+const DEFAULT_NT = {
+  ntOpen:'অদ্য {dep} ঘটিকার সময় {hq} হতে {blocks} ব্লকের উদ্দেশ্যে রওয়ানা দিয়ে {arr} ঘটিকার সময় {firstblock} ব্লকে পৌঁছি।',
+  ntSaao:'সেখানে সংশ্লিষ্ট ব্লকের এসএএও জনাব {saao} কে সাথে নিয়ে {work}',
+  ntNoSaao:'সেখানে {work}',
+  ntNext:'শেষে {movetime}{block} ব্লকে যাই এবং সেখানে উক্ত ব্লকের এসএএও জনাব {saao} কে উপস্থিত পাই। তাঁকে সাথে নিয়ে তাঁর ব্লকের {work}',
+  ntNextNoSaao:'শেষে {movetime}{block} ব্লকে যাই। সেখানে {work}',
+  ntClose:'শেষে {ret} ঘটিকায় নিজ কর্মস্থলে ফিরে আসি।',
+  ntOther:'অদ্য {dep} ঘটিকার সময় {hq} হতে {dest} এর উদ্দেশ্যে রওয়ানা দিয়ে {arr} ঘটিকার সময় সেখানে পৌঁছি। সেখানে {purpose} শেষে {ret} ঘটিকায় নিজ কর্মস্থলে ফিরে আসি।'
+};
+const NT_KEYS = Object.keys(DEFAULT_NT);
 const DEFAULT_SETTINGS = {
   name:'', designation:'', office:'', hq:'', supervisorName:'', supervisor:'', memoPrefix:'', vehicle:'অফিসিয়াল গাড়ি',
   dep:'10:10', arr:'10:40', move:'13:00', ret:'17:20', blocksPerTrip:'2', diaryLayout:'columns',
@@ -200,7 +210,7 @@ const saveSettings = () => {
   if(M && !isPastMonth() && M.rows.length) saveMonth(); // চলতি মাসের কপি হালনাগাদ
   if(U && U.role === 'admin'){ const id = U.id, d = sharedPart(); queue('upazila', () => Store.saveUpazila(id, d)); }
 };
-const SNAP_KEYS = ['name','designation','office','hq','supervisorName','supervisor','memoPrefix','abbrText','diaryLayout','defaultPurpose','blocks'];
+const SNAP_KEYS = ['name','designation','office','hq','supervisorName','supervisor','memoPrefix','abbrText','diaryLayout','defaultPurpose','blocks',...NT_KEYS];
 const thisYM = () => { const d = new Date(); return `${d.getFullYear()}-${pad(d.getMonth()+1)}`; };
 const isPastMonth = () => curYM < thisYM();
 function makeSnap(){ const o = {takenAt:new Date().toISOString()}; SNAP_KEYS.forEach(k => o[k] = clone(S[k] ?? DEFAULT_SETTINGS[k])); return o; }
@@ -304,6 +314,7 @@ function fillLists(){
 }
 document.querySelectorAll('[data-s]').forEach(i => i.addEventListener('input', () => { S[i.dataset.s] = i.value; saveSettings(); }));
 $('acts').oninput = e => { S.activities = e.target.value.split('\n').map(s=>s.trim()).filter(Boolean); fillLists(); saveSettings(); };
+$('ntReset').onclick = () => { if(!confirm('বিবরণীর সব বাক্য ডিফল্টে ফিরবে। চালিয়ে যাবেন?')) return; NT_KEYS.forEach(k => { S[k] = ''; }); saveSettings(); renderSetup(); renderRows(); };
 $('purposeList').oninput = e => { S.purposeList = e.target.value.split('\n').map(s=>s.trim()).filter(Boolean); saveSettings(); };
 $('projects').oninput = e => { S.projects = e.target.value.split('\n').map(s=>s.trim()).filter(Boolean); fillLists(); saveSettings(); };
 
@@ -698,22 +709,31 @@ function workOf(v){
   if(/প্রদর্শনীর\s*$/.test(pre)) w = w.replace(/^প্রদর্শনীর\s+/, '');
   return pre + w;
 }
+function ntFill(key, vars){
+  const t = ((S[key] || '').trim()) || DEFAULT_NT[key];
+  return t.replace(/\{(\w+)\}/g, (m, k) => (k in vars ? vars[k] : m)).replace(/\s+/g, ' ').trim();
+}
 function narrative(r){
   if(r.custom && r.custom.trim()) return r.custom.trim();
   const veh = (r.vehicle || '').trim(), km = kmOf(r);
   const tail = `${veh ? ` ${veh}যোগে ভ্রমণ সম্পন্ন করা হয়েছে।` : ''} আসা-যাওয়ায় ${km ? bn(km) : '....'} কিঃ মিঃ`;
+  const base = {dep:tl(r.dep), arr:tl(r.arr), ret:tl(r.ret), move:tl(r.move), hq:S.hq || '....'};
   if(r.kind === 'other'){
-    return `অদ্য ${tl(r.dep)} ঘটিকার সময় ${S.hq || '....'} হতে ${r.dest || '....'} এর উদ্দেশ্যে রওয়ানা দিয়ে ${tl(r.arr)} ঘটিকার সময় সেখানে পৌঁছি। সেখানে ${r.purpose || '....'} শেষে ${tl(r.ret)} ঘটিকায় নিজ কর্মস্থলে ফিরে আসি।` + tail;
+    return ntFill('ntOther', {...base, dest:r.dest || '....', purpose:r.purpose || '....'}) + tail;
   }
   const v = r.visits.filter(x => x.block);
   if(!v.length) return 'ব্লক বাছাই করুন।';
   const s0 = saaoOf(v[0]);
-  let t = `অদ্য ${tl(r.dep)} ঘটিকার সময় ${S.hq || '....'} হতে ${v.map(x=>x.block).join(', ')} ব্লকের উদ্দেশ্যে রওয়ানা দিয়ে ${tl(r.arr)} ঘটিকার সময় ${v.length > 1 ? 'প্রথমে ' : ''}${v[0].block} ব্লকে পৌঁছি। সেখানে ${s0 ? `সংশ্লিষ্ট ব্লকের এসএএও জনাব ${s0} কে সাথে নিয়ে ` : ''}${workOf(v[0])}`;
+  const parts = [
+    ntFill('ntOpen', {...base, blocks:v.map(x=>x.block).join(', '), block:v[0].block, firstblock:`${v.length > 1 ? 'প্রথমে ' : ''}${v[0].block}`}),
+    ntFill(s0 ? 'ntSaao' : 'ntNoSaao', {...base, block:v[0].block, saao:s0 || '', work:workOf(v[0])})
+  ];
   for(let i=1; i<v.length; i++){
     const s = saaoOf(v[i]);
-    t += ` শেষে ${i === 1 ? `${tl(r.move)} ঘটিকার সময় ` : ''}${v[i].block} ব্লকে যাই${s ? ` এবং সেখানে উক্ত ব্লকের এসএএও জনাব ${s} কে উপস্থিত পাই। তাঁকে সাথে নিয়ে তাঁর ব্লকের ` : '। সেখানে '}${v[i].work ? workOf(v[i]) : 'মাঠ পরিদর্শন'}`;
+    parts.push(ntFill(s ? 'ntNext' : 'ntNextNoSaao', {...base, block:v[i].block, saao:s || '', movetime:i === 1 ? `${tl(r.move)} ঘটিকার সময় ` : '', work:v[i].work ? workOf(v[i]) : 'মাঠ পরিদর্শন'}));
   }
-  return t + ` শেষে ${tl(r.ret)} ঘটিকায় নিজ কর্মস্থলে ফিরে আসি।` + tail;
+  parts.push(ntFill('ntClose', base));
+  return parts.join(' ') + tail;
 }
 
 /* ---------------- ভ্রমণ কার্ড ---------------- */
